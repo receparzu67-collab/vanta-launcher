@@ -52,7 +52,7 @@ jobs:
 
           mkdir -p "$RUNNER_TEMP/nova-signing" dist
 
-          keytool -genkeypair -v \
+          keytool -genkeypair no prompt -v \
             -keystore "$RUNNER_TEMP/nova-signing/nova-debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
