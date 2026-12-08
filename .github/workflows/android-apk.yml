@@ -1,3 +1,4 @@
+
 name: NOVA Android APK Build
 
 on:
@@ -34,33 +35,55 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle -p standard-launcher :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle -p standard-launcher :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Sign and verify APK
+      - name: Find, sign and verify APK
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          APK="standard-launcher/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
+          echo "Searching for generated APK..."
+          find standard-launcher -type f -name '*.apk' -print
+
+          APK="$(find standard-launcher -type f \
+            -path '*/build/outputs/apk/*/*.apk' \
+            -name '*.apk' -print -quit)"
+
+          if [[ -z "$APK" || ! -s "$APK" ]]; then
+            echo "::error::No APK file was found."
+            exit 1
+          fi
+
+          echo "APK found: $APK"
+          ls -lh "$APK"
 
           mkdir -p "$RUNNER_TEMP/nova-signing" dist
 
-          keytool -genkeypair -noprompt -v \
+          keytool -genkeypair -noprompt \
             -keystore "$RUNNER_TEMP/nova-signing/nova-debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
             -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA -keysize 2048 -validity 10000
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000
 
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+          if [[ ! -x "$APKSIGNER" ]]; then
+            echo "::error::apksigner was not found."
+            exit 1
+          fi
+
+          "$APKSIGNER" sign \
             --ks "$RUNNER_TEMP/nova-signing/nova-debug.keystore" \
             --ks-key-alias androiddebugkey \
             --ks-pass pass:android \
@@ -68,10 +91,17 @@ jobs:
             --out dist/NOVA-debug.apk \
             "$APK"
 
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify \
-            --verbose --print-certs dist/NOVA-debug.apk
+          if [[ ! -s dist/NOVA-debug.apk ]]; then
+            echo "::error::Signed APK was not created."
+            exit 1
+          fi
 
-          echo "Signed APK created successfully:"
+          "$APKSIGNER" verify \
+            --verbose \
+            --print-certs \
+            dist/NOVA-debug.apk
+
+          echo "APK signing and verification completed."
           ls -lh dist/NOVA-debug.apk
 
       - name: Upload NOVA APK
